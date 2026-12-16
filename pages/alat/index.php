@@ -1,65 +1,53 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-require_once dirname(__DIR__, 2) . '/config/layout.php';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
-$user = require_login();
-$pdo = get_db();
+$result = $conn->query('SELECT a.*, k.nama_kategori FROM alat a LEFT JOIN kategori_alat k ON k.id = a.kategori_id ORDER BY a.id DESC');
 
-$alat = $pdo->query("
-    SELECT a.*, k.nama_kategori
-    FROM alat a
-    JOIN kategori k ON k.id = a.kategori_id
-    ORDER BY a.id DESC
-")->fetchAll();
-
-render_header('Data Alat Laboratorium', 'alat', $user);
+include __DIR__ . '/../../includes/header.php';
 ?>
-
-<div class="card">
-    <div class="card-header">
-        <input type="search" class="search-input" data-table="alatTable" placeholder="Cari kode, nama alat, atau lokasi...">
-        <a href="/alat/tambah" class="btn btn-primary">+ Tambah Alat</a>
+<div class="content-box">
+    <div class="page-header">
+        <h2>Data Alat</h2>
+        <a class="btn btn-primary" href="/pages/alat/tambah.php">Tambah Alat</a>
     </div>
-    <div class="table-wrap">
-        <table id="alatTable">
-            <thead>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Gambar</th>
+                <th>Kode</th>
+                <th>Nama</th>
+                <th>Kategori</th>
+                <th>Kondisi</th>
+                <th>Stok</th>
+                <th>Aksi</th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php while ($row = $result->fetch_assoc()): ?>
                 <tr>
-                    <th>Kode</th>
-                    <th>Nama Alat</th>
-                    <th>Kategori</th>
-                    <th>Stok (Tersedia/Total)</th>
-                    <th>Kondisi</th>
-                    <th>Lokasi</th>
-                    <th>Aksi</th>
+                    <td><?php echo e($row['id']); ?></td>
+                    <td>
+                        <?php if (!empty($row['gambar_alat']) && file_exists(__DIR__ . '/../../' . $row['gambar_alat'])): ?>
+                            <img src="/<?php echo e($row['gambar_alat']); ?>" alt="<?php echo e($row['nama_alat']); ?>" class="thumbnail">
+                        <?php else: ?>
+                            <span class="muted">-</span>
+                        <?php endif; ?>
+                    </td>
+                    <td><?php echo e($row['kode_alat']); ?></td>
+                    <td><?php echo e($row['nama_alat']); ?></td>
+                    <td><?php echo e($row['nama_kategori'] ?? '-'); ?></td>
+                    <td><?php echo e($row['kondisi']); ?></td>
+                    <td><?php echo e($row['jumlah_stok']); ?></td>
+                    <td>
+                        <a class="btn btn-warning" href="/pages/alat/edit.php?id=<?php echo e($row['id']); ?>">Edit</a>
+                        <a class="btn btn-danger" href="/pages/alat/hapus.php?id=<?php echo e($row['id']); ?>" data-confirm="Apakah Anda yakin ingin menghapus alat ini?">Hapus</a>
+                    </td>
                 </tr>
-            </thead>
-            <tbody>
-            <?php if (!$alat): ?>
-                <tr><td colspan="7" class="empty">Belum ada data alat.</td></tr>
-            <?php else: ?>
-                <?php foreach ($alat as $row): ?>
-                    <tr>
-                        <td><code><?= e($row['kode_alat']) ?></code></td>
-                        <td><strong><?= e($row['nama_alat']) ?></strong></td>
-                        <td><?= e($row['nama_kategori']) ?></td>
-                        <td><?= (int)$row['stok_tersedia'] ?> / <?= (int)$row['stok_total'] ?></td>
-                        <td>
-                            <span class="badge <?= $row['kondisi'] === 'Baik' ? 'badge-success' : 'badge-warning' ?>">
-                                <?= e($row['kondisi']) ?>
-                            </span>
-                        </td>
-                        <td><?= e($row['lokasi']) ?></td>
-                        <td class="actions">
-                            <a href="/alat/edit?id=<?= (int)$row['id'] ?>" class="btn btn-outline btn-sm">Edit</a>
-                            <a href="/alat/hapus?id=<?= (int)$row['id'] ?>" class="btn btn-danger btn-sm" onclick="return confirm('Hapus alat ini?')">Hapus</a>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            <?php endif; ?>
-            </tbody>
-        </table>
-    </div>
+            <?php endwhile; ?>
+        </tbody>
+    </table>
 </div>
-
-<?php render_footer(); ?>
+<?php include __DIR__ . '/../../includes/footer.php'; ?>

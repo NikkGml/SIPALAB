@@ -1,67 +1,68 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-require_once dirname(__DIR__, 2) . '/config/layout.php';
-
-$user = require_login();
-$pdo = get_db();
-$error = '';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nis = trim($_POST['nis_nip'] ?? '');
+    $nisNip = trim($_POST['nis_nip'] ?? '');
     $nama = trim($_POST['nama'] ?? '');
-    $kelas = trim($_POST['kelas_jabatan'] ?? '');
-    $hp = trim($_POST['no_hp'] ?? '-');
+    $kelasJabatan = trim($_POST['kelas_jabatan'] ?? '');
+    $noHp = trim($_POST['no_hp'] ?? '');
 
-    if ($nis === '' || $nama === '' || $kelas === '') {
-        $error = 'NIS/NIP, nama, dan kelas/jabatan wajib diisi.';
-    } else {
-        try {
-            $stmt = $pdo->prepare("INSERT INTO peminjam (nis_nip, nama, kelas_jabatan, no_hp) VALUES (?, ?, ?, ?)");
-            $stmt->execute([$nis, $nama, $kelas, $hp]);
-            set_flash('success', 'Data peminjam berhasil ditambahkan.');
-            header('Location: /peminjam');
-            exit;
-        } catch (PDOException $ex) {
-            $error = 'NIS/NIP sudah terdaftar.';
-        }
+    if ($nisNip === '' || $nama === '' || $kelasJabatan === '') {
+        setFlash('danger', 'NIS/NIP, nama, dan kelas/jabatan wajib diisi.');
+        redirect('/pages/peminjam/tambah.php');
     }
+
+    $checkNis = $conn->prepare('SELECT id FROM peminjam WHERE nis_nip = ?');
+    $checkNis->bind_param('s', $nisNip);
+    $checkNis->execute();
+    if ($checkNis->get_result()->fetch_assoc()) {
+        setFlash('danger', 'NIS/NIP sudah terdaftar.');
+        redirect('/pages/peminjam/tambah.php');
+    }
+    $checkNis->close();
+
+    $stmt = $conn->prepare('INSERT INTO peminjam (nis_nip, nama, kelas_jabatan, no_hp) VALUES (?, ?, ?, ?)');
+    $stmt->bind_param('ssss', $nisNip, $nama, $kelasJabatan, $noHp);
+
+    if ($stmt->execute()) {
+        setFlash('success', 'Data berhasil ditambahkan');
+    } else {
+        setFlash('danger', 'Terjadi kesalahan saat menyimpan data');
+    }
+
+    $stmt->close();
+    redirect('/pages/peminjam/index.php');
 }
 
-render_header('Tambah Peminjam', 'peminjam', $user);
+include __DIR__ . '/../../includes/header.php';
 ?>
-
-<div class="card form-card">
-    <div class="card-header">
+<div class="content-box">
+    <div class="page-header">
         <h2>Tambah Peminjam</h2>
-        <a href="/peminjam" class="btn btn-outline btn-sm">Kembali</a>
     </div>
-    <?php if ($error): ?>
-        <div class="alert alert-danger"><?= e($error) ?></div>
-    <?php endif; ?>
-    <form method="POST" class="form-stack">
-        <div class="form-row">
+
+    <form method="POST" action="/pages/peminjam/tambah.php" class="form-box">
+        <div class="form-grid">
             <div class="form-group">
-                <label>NIS / NIP</label>
-                <input type="text" name="nis_nip" value="<?= e($_POST['nis_nip'] ?? '') ?>" required>
+                <label>NIS/NIP</label>
+                <input type="text" name="nis_nip" required>
+            </div>
+            <div class="form-group">
+                <label>Nama</label>
+                <input type="text" name="nama" required>
             </div>
             <div class="form-group">
                 <label>Kelas / Jabatan</label>
-                <input type="text" name="kelas_jabatan" placeholder="Contoh: XII IPA 1 / Guru Fisika" value="<?= e($_POST['kelas_jabatan'] ?? '') ?>" required>
-            </div>
-        </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label>Nama Lengkap</label>
-                <input type="text" name="nama" value="<?= e($_POST['nama'] ?? '') ?>" required>
+                <input type="text" name="kelas_jabatan" required>
             </div>
             <div class="form-group">
-                <label>No. HP</label>
-                <input type="text" name="no_hp" value="<?= e($_POST['no_hp'] ?? '') ?>">
+                <label>No HP</label>
+                <input type="text" name="no_hp" maxlength="15">
             </div>
         </div>
-        <button type="submit" class="btn btn-primary">Simpan Peminjam</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+        <a class="btn btn-secondary" href="/pages/peminjam/index.php">Kembali</a>
     </form>
 </div>
-
-<?php render_footer(); ?>
+<?php include __DIR__ . '/../../includes/footer.php'; ?>

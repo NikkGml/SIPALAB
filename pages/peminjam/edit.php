@@ -1,78 +1,71 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-require_once dirname(__DIR__, 2) . '/config/layout.php';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
-$user = require_login();
-$pdo = get_db();
-$id = (int)($_GET['id'] ?? 0);
+$id = (int) ($_GET['id'] ?? 0);
+$stmt = $conn->prepare('SELECT * FROM peminjam WHERE id = ?');
+$stmt->bind_param('i', $id);
+$stmt->execute();
+$peminjam = $stmt->get_result()->fetch_assoc();
+$stmt->close();
 
-$stmt = $pdo->prepare("SELECT * FROM peminjam WHERE id = ?");
-$stmt->execute([$id]);
-$row = $stmt->fetch();
-
-if (!$row) {
-    set_flash('danger', 'Data peminjam tidak ditemukan.');
-    header('Location: /peminjam');
-    exit;
+if (!$peminjam) {
+    setFlash('danger', 'Data peminjam tidak ditemukan.');
+    redirect('/pages/peminjam/index.php');
 }
 
-$error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nis = trim($_POST['nis_nip'] ?? '');
+    $nisNip = trim($_POST['nis_nip'] ?? '');
     $nama = trim($_POST['nama'] ?? '');
-    $kelas = trim($_POST['kelas_jabatan'] ?? '');
-    $hp = trim($_POST['no_hp'] ?? '-');
+    $kelasJabatan = trim($_POST['kelas_jabatan'] ?? '');
+    $noHp = trim($_POST['no_hp'] ?? '');
 
-    if ($nis === '' || $nama === '' || $kelas === '') {
-        $error = 'NIS/NIP, nama, dan kelas/jabatan wajib diisi.';
-    } else {
-        try {
-            $upd = $pdo->prepare("UPDATE peminjam SET nis_nip=?, nama=?, kelas_jabatan=?, no_hp=? WHERE id=?");
-            $upd->execute([$nis, $nama, $kelas, $hp, $id]);
-            set_flash('success', 'Data peminjam berhasil diperbarui.');
-            header('Location: /peminjam');
-            exit;
-        } catch (PDOException $ex) {
-            $error = 'NIS/NIP sudah digunakan oleh peminjam lain.';
-        }
+    if ($nisNip === '' || $nama === '' || $kelasJabatan === '') {
+        setFlash('danger', 'NIS/NIP, nama, dan kelas/jabatan wajib diisi.');
+        redirect('/pages/peminjam/edit.php?id=' . $id);
     }
+
+    $update = $conn->prepare('UPDATE peminjam SET nis_nip = ?, nama = ?, kelas_jabatan = ?, no_hp = ? WHERE id = ?');
+    $update->bind_param('ssssi', $nisNip, $nama, $kelasJabatan, $noHp, $id);
+
+    if ($update->execute()) {
+        setFlash('success', 'Data berhasil diperbarui');
+    } else {
+        setFlash('danger', 'Terjadi kesalahan saat memperbarui data');
+    }
+
+    $update->close();
+    redirect('/pages/peminjam/index.php');
 }
 
-render_header('Edit Peminjam', 'peminjam', $user);
+include __DIR__ . '/../../includes/header.php';
 ?>
-
-<div class="card form-card">
-    <div class="card-header">
+<div class="content-box">
+    <div class="page-header">
         <h2>Edit Peminjam</h2>
-        <a href="/peminjam" class="btn btn-outline btn-sm">Kembali</a>
     </div>
-    <?php if ($error): ?>
-        <div class="alert alert-danger"><?= e($error) ?></div>
-    <?php endif; ?>
-    <form method="POST" class="form-stack">
-        <div class="form-row">
+
+    <form method="POST" action="/pages/peminjam/edit.php?id=<?php echo e($id); ?>" class="form-box">
+        <div class="form-grid">
             <div class="form-group">
-                <label>NIS / NIP</label>
-                <input type="text" name="nis_nip" value="<?= e($row['nis_nip']) ?>" required>
+                <label>NIS/NIP</label>
+                <input type="text" name="nis_nip" value="<?php echo e($peminjam['nis_nip']); ?>" required>
+            </div>
+            <div class="form-group">
+                <label>Nama</label>
+                <input type="text" name="nama" value="<?php echo e($peminjam['nama']); ?>" required>
             </div>
             <div class="form-group">
                 <label>Kelas / Jabatan</label>
-                <input type="text" name="kelas_jabatan" value="<?= e($row['kelas_jabatan']) ?>" required>
-            </div>
-        </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label>Nama Lengkap</label>
-                <input type="text" name="nama" value="<?= e($row['nama']) ?>" required>
+                <input type="text" name="kelas_jabatan" value="<?php echo e($peminjam['kelas_jabatan']); ?>" required>
             </div>
             <div class="form-group">
-                <label>No. HP</label>
-                <input type="text" name="no_hp" value="<?= e($row['no_hp']) ?>">
+                <label>No HP</label>
+                <input type="text" name="no_hp" value="<?php echo e($peminjam['no_hp'] ?? ''); ?>" maxlength="15">
             </div>
         </div>
-        <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+        <button type="submit" class="btn btn-primary">Update</button>
+        <a class="btn btn-secondary" href="/pages/peminjam/index.php">Kembali</a>
     </form>
 </div>
-
-<?php render_footer(); ?>
+<?php include __DIR__ . '/../../includes/footer.php'; ?>

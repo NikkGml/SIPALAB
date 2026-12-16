@@ -1,63 +1,55 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-require_once dirname(__DIR__, 2) . '/config/layout.php';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
-$user = require_login();
-$pdo = get_db();
+$peminjamQuery = $conn->query('SELECT * FROM peminjam ORDER BY nama ASC');
+$alatQuery = $conn->query('SELECT * FROM alat WHERE jumlah_stok > 0 ORDER BY nama_alat ASC');
 
-$peminjamList = $pdo->query("SELECT * FROM peminjam ORDER BY nama")->fetchAll();
-$alatList = $pdo->query("SELECT * FROM alat WHERE stok_tersedia > 0 ORDER BY nama_alat")->fetchAll();
-
-render_header('Buat Peminjaman Baru', 'peminjaman', $user);
+include __DIR__ . '/../../includes/header.php';
 ?>
-
-<div class="card form-card">
-    <div class="card-header">
-        <h2>Form Peminjaman Alat</h2>
-        <a href="/peminjaman" class="btn btn-outline btn-sm">Kembali</a>
+<div class="content-box">
+    <div class="page-header">
+        <h2>Tambah Peminjaman</h2>
     </div>
-    <form method="POST" action="/peminjaman/proses" class="form-stack">
-        <div class="form-row">
+
+    <form method="POST" action="/pages/peminjaman/proses.php" class="form-box">
+        <div class="form-grid">
             <div class="form-group">
                 <label>Peminjam</label>
                 <select name="peminjam_id" required>
                     <option value="">-- Pilih Peminjam --</option>
-                    <?php foreach ($peminjamList as $pm): ?>
-                        <option value="<?= (int)$pm['id'] ?>"><?= e($pm['nama']) ?> (<?= e($pm['kelas_jabatan']) ?>)</option>
-                    <?php endforeach; ?>
+                    <?php while ($p = $peminjamQuery->fetch_assoc()): ?>
+                        <option value="<?php echo e($p['id']); ?>"><?php echo e($p['nama']); ?> (<?php echo e($p['nis_nip']); ?>)</option>
+                    <?php endwhile; ?>
                 </select>
-            </div>
-            <div class="form-group">
-                <label>Alat Laboratorium</label>
-                <select name="alat_id" required>
-                    <option value="">-- Pilih Alat --</option>
-                    <?php foreach ($alatList as $a): ?>
-                        <option value="<?= (int)$a['id'] ?>"><?= e($a['nama_alat']) ?> (Tersedia: <?= (int)$a['stok_tersedia'] ?>)</option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-        </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label>Jumlah Unit</label>
-                <input type="number" name="jumlah" min="1" value="1" required>
             </div>
             <div class="form-group">
                 <label>Tanggal Pinjam</label>
-                <input type="date" name="tanggal_pinjam" value="<?= date('Y-m-d') ?>" required>
+                <input type="date" name="tanggal_pinjam" required>
             </div>
             <div class="form-group">
-                <label>Rencana Kembali</label>
-                <input type="date" name="tanggal_kembali_rencana" value="<?= date('Y-m-d', strtotime('+3 days')) ?>" required>
+                <label>Tanggal Kembali Rencana</label>
+                <input type="date" name="tanggal_kembali_rencana" required>
             </div>
         </div>
-        <div class="form-group">
-            <label>Catatan / Keperluan</label>
-            <textarea name="catatan" rows="3" placeholder="Contoh: Praktikum Fisika Kelas XI"></textarea>
+
+        <h3>Daftar Alat</h3>
+        <div id="alat-wrapper">
+            <div class="row-item">
+                <select name="alat_id[]" required>
+                    <option value="">-- Pilih Alat --</option>
+                    <?php while ($alat = $alatQuery->fetch_assoc()): ?>
+                        <option value="<?php echo e($alat['id']); ?>"><?php echo e($alat['nama_alat']); ?> (stok: <?php echo e($alat['jumlah_stok']); ?>)</option>
+                    <?php endwhile; ?>
+                </select>
+                <input type="number" name="jumlah[]" min="1" value="1" required>
+            </div>
         </div>
-        <button type="submit" class="btn btn-primary">Proses Peminjaman</button>
+        <button type="button" id="add-row" class="btn btn-secondary">Tambah Alat</button>
+        <div class="form-action">
+            <button type="submit" class="btn btn-primary">Simpan Peminjaman</button>
+            <a class="btn btn-secondary" href="/pages/peminjaman/index.php">Kembali</a>
+        </div>
     </form>
 </div>
-
-<?php render_footer(); ?>
+<?php include __DIR__ . '/../../includes/footer.php'; ?>

@@ -1,7 +1,5 @@
 <?php
-require_once __DIR__ . '/config/auth.php';
-
-clear_auth_user();
-set_flash('info', 'Anda telah keluar dari sistem.');
-header('Location: /login');
+require __DIR__ . '/includes/functions.php';
+clearAuthSession();
+header('Location: /login.php');
 exit;

@@ -1,58 +1,39 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-require_once dirname(__DIR__, 2) . '/config/layout.php';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
-$user = require_login();
-$pdo = get_db();
+$result = $conn->query('SELECT * FROM kategori_alat ORDER BY id DESC');
 
-$rows = $pdo->query("
-    SELECT k.*, COUNT(a.id) AS jumlah_alat
-    FROM kategori k
-    LEFT JOIN alat a ON a.kategori_id = k.id
-    GROUP BY k.id
-    ORDER BY k.id DESC
-")->fetchAll();
-
-render_header('Kategori Alat', 'kategori', $user);
+include __DIR__ . '/../../includes/header.php';
 ?>
-
-<div class="card">
-    <div class="card-header">
-        <input type="search" class="search-input" data-table="kategoriTable" placeholder="Cari kategori...">
-        <a href="/kategori/tambah" class="btn btn-primary">+ Tambah Kategori</a>
+<div class="content-box">
+    <div class="page-header">
+        <h2>Data Kategori Alat</h2>
+        <a class="btn btn-primary" href="/pages/kategori/tambah.php">Tambah Kategori</a>
     </div>
-    <div class="table-wrap">
-        <table id="kategoriTable">
-            <thead>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Nama Kategori</th>
+                <th>Deskripsi</th>
+                <th>Aksi</th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php while ($row = $result->fetch_assoc()): ?>
                 <tr>
-                    <th>No</th>
-                    <th>Nama Kategori</th>
-                    <th>Deskripsi</th>
-                    <th>Jumlah Jenis Alat</th>
-                    <th>Aksi</th>
+                    <td><?php echo e($row['id']); ?></td>
+                    <td><?php echo e($row['nama_kategori']); ?></td>
+                    <td><?php echo e($row['deskripsi'] ?? '-'); ?></td>
+                    <td>
+                        <a class="btn btn-warning" href="/pages/kategori/edit.php?id=<?php echo e($row['id']); ?>">Edit</a>
+                        <a class="btn btn-danger" href="/pages/kategori/hapus.php?id=<?php echo e($row['id']); ?>" data-confirm="Apakah Anda yakin ingin menghapus kategori ini?">Hapus</a>
+                    </td>
                 </tr>
-            </thead>
-            <tbody>
-            <?php if (!$rows): ?>
-                <tr><td colspan="5" class="empty">Belum ada kategori.</td></tr>
-            <?php else: ?>
-                <?php foreach ($rows as $i => $row): ?>
-                    <tr>
-                        <td><?= $i + 1 ?></td>
-                        <td><strong><?= e($row['nama_kategori']) ?></strong></td>
-                        <td><?= e($row['deskripsi']) ?></td>
-                        <td><span class="badge badge-info"><?= (int)$row['jumlah_alat'] ?> jenis</span></td>
-                        <td class="actions">
-                            <a href="/kategori/edit?id=<?= (int)$row['id'] ?>" class="btn btn-outline btn-sm">Edit</a>
-                            <a href="/kategori/hapus?id=<?= (int)$row['id'] ?>" class="btn btn-danger btn-sm" onclick="return confirm('Hapus kategori ini?')">Hapus</a>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            <?php endif; ?>
-            </tbody>
-        </table>
-    </div>
+            <?php endwhile; ?>
+        </tbody>
+    </table>
 </div>
-
-<?php render_footer(); ?>
+<?php include __DIR__ . '/../../includes/footer.php'; ?>

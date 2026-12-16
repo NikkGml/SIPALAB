@@ -1,48 +1,47 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-require_once dirname(__DIR__, 2) . '/config/layout.php';
-
-$user = require_login();
-$pdo = get_db();
-$error = '';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $nama = trim($_POST['nama_kategori'] ?? '');
+    $namaKategori = trim($_POST['nama_kategori'] ?? '');
     $deskripsi = trim($_POST['deskripsi'] ?? '');
-    if ($nama === '') {
-        $error = 'Nama kategori wajib diisi.';
-    } else {
-        $stmt = $pdo->prepare("INSERT INTO kategori (nama_kategori, deskripsi) VALUES (?, ?)");
-        $stmt->execute([$nama, $deskripsi]);
-        set_flash('success', 'Kategori berhasil ditambahkan.');
-        header('Location: /kategori');
-        exit;
+
+    if ($namaKategori === '') {
+        setFlash('danger', 'Nama kategori wajib diisi.');
+        redirect('/pages/kategori/tambah.php');
     }
+
+    $stmt = $conn->prepare('INSERT INTO kategori_alat (nama_kategori, deskripsi) VALUES (?, ?)');
+    $stmt->bind_param('ss', $namaKategori, $deskripsi);
+
+    if ($stmt->execute()) {
+        setFlash('success', 'Data berhasil ditambahkan');
+    } else {
+        setFlash('danger', 'Terjadi kesalahan saat menyimpan data');
+    }
+
+    $stmt->close();
+    redirect('/pages/kategori/index.php');
 }
 
-render_header('Tambah Kategori', 'kategori', $user);
+include __DIR__ . '/../../includes/header.php';
 ?>
-
-<div class="card form-card">
-    <div class="card-header">
+<div class="content-box">
+    <div class="page-header">
         <h2>Tambah Kategori</h2>
-        <a href="/kategori" class="btn btn-outline btn-sm">Kembali</a>
     </div>
-    <?php if ($error): ?>
-        <div class="alert alert-danger"><?= e($error) ?></div>
-    <?php endif; ?>
-    <form method="POST" class="form-stack">
+
+    <form method="POST" action="/pages/kategori/tambah.php" class="form-box">
         <div class="form-group">
             <label>Nama Kategori</label>
-            <input type="text" name="nama_kategori" value="<?= e($_POST['nama_kategori'] ?? '') ?>" required>
+            <input type="text" name="nama_kategori" required>
         </div>
         <div class="form-group">
             <label>Deskripsi</label>
-            <textarea name="deskripsi" rows="3"><?= e($_POST['deskripsi'] ?? '') ?></textarea>
+            <textarea name="deskripsi" rows="3"></textarea>
         </div>
-        <button type="submit" class="btn btn-primary">Simpan Kategori</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+        <a class="btn btn-secondary" href="/pages/kategori/index.php">Kembali</a>
     </form>
 </div>
-
-<?php render_footer(); ?>
+<?php include __DIR__ . '/../../includes/footer.php'; ?>

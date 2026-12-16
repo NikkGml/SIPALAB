@@ -1,54 +1,89 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-
-require_login();
-$pdo = get_db();
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: /peminjaman');
-    exit;
+    redirect('/pages/peminjaman/index.php');
 }
 
-$peminjamId = (int)($_POST['peminjam_id'] ?? 0);
-$alatId = (int)($_POST['alat_id'] ?? 0);
-$jumlah = max(1, (int)($_POST['jumlah'] ?? 1));
-$tglPinjam = $_POST['tanggal_pinjam'] ?? date('Y-m-d');
-$tglRencana = $_POST['tanggal_kembali_rencana'] ?? date('Y-m-d', strtotime('+3 days'));
-$catatan = trim($_POST['catatan'] ?? '');
+$peminjamId = (int) ($_POST['peminjam_id'] ?? 0);
+$userId = (int) $_SESSION['user_id'];
+$tanggalPinjam = $_POST['tanggal_pinjam'] ?? '';
+$tanggalKembaliRencana = $_POST['tanggal_kembali_rencana'] ?? '';
+$alatIds = $_POST['alat_id'] ?? [];
+$jumlahs = $_POST['jumlah'] ?? [];
 
-$stmtAlat = $pdo->prepare("SELECT * FROM alat WHERE id = ?");
-$stmtAlat->execute([$alatId]);
-$alat = $stmtAlat->fetch();
-
-if (!$alat || $peminjamId <= 0) {
-    set_flash('danger', 'Data peminjam atau alat tidak valid.');
-    header('Location: /peminjaman/tambah');
-    exit;
+if ($peminjamId <= 0 || $tanggalPinjam === '' || $tanggalKembaliRencana === '' || empty($alatIds)) {
+    setFlash('danger', 'Semua data peminjaman wajib diisi.');
+    redirect('/pages/peminjaman/tambah.php');
 }
 
-if ((int)$alat['stok_tersedia'] < $jumlah) {
-    set_flash('danger', 'Stok tersedia tidak mencukupi (tersedia: ' . (int)$alat['stok_tersedia'] . ').');
-    header('Location: /peminjaman/tambah');
-    exit;
+if (strtotime($tanggalKembaliRencana) < strtotime($tanggalPinjam)) {
+    setFlash('danger', 'Tanggal kembali rencana tidak boleh lebih kecil dari tanggal pinjam.');
+    redirect('/pages/peminjaman/tambah.php');
 }
 
-$kodePinjam = 'PJM-' . date('Ymd') . '-' . strtoupper(substr(bin2hex(random_bytes(2)), 0, 4));
+$validItems = [];
+foreach ($alatIds as $index => $alatId) {
+    $jumlah = (int) ($jumlahs[$index] ?? 0);
+    if ((int) $alatId <= 0 || $jumlah < 1) {
+        setFlash('danger', 'Jumlah alat harus valid dan lebih dari 0.');
+        redirect('/pages/peminjaman/tambah.php');
+    }
 
-$pdo->beginTransaction();
+    $alatStmt = $conn->prepare('SELECT id, nama_alat, jumlah_stok FROM alat WHERE id = ?');
+    $alatStmt->bind_param('i', $alatId);
+    $alatStmt->execute();
+    $alat = $alatStmt->get_result()->fetch_assoc();
+    $alatStmt->close();
+
+    if (!$alat) {
+        setFlash('danger', 'Alat tidak ditemukan.');
+        redirect('/pages/peminjaman/tambah.php');
+    }
+
+    if ($alat['jumlah_stok'] < $jumlah) {
+        setFlash('danger', 'Stok alat ' . $alat['nama_alat'] . ' tidak cukup.');
+        redirect('/pages/peminjaman/tambah.php');
+    }
+
+    $validItems[] = ['alat_id' => (int) $alatId, 'jumlah' => $jumlah];
+}
+
+$conn->begin_transaction();
+
 try {
-    $ins = $pdo->prepare("INSERT INTO peminjaman (kode_pinjam, peminjam_id, alat_id, jumlah, tanggal_pinjam, tanggal_kembali_rencana, status, catatan) VALUES (?, ?, ?, ?, ?, ?, 'Dipinjam', ?)");
-    $ins->execute([$kodePinjam, $peminjamId, $alatId, $jumlah, $tglPinjam, $tglRencana, $catatan]);
+    $insertPeminjaman = $conn->prepare('INSERT INTO peminjaman (peminjam_id, user_id, tanggal_pinjam, tanggal_kembali_rencana, status) VALUES (?, ?, ?, ?, "dipinjam")');
+    $insertPeminjaman->bind_param('iiss', $peminjamId, $userId, $tanggalPinjam, $tanggalKembaliRencana);
 
-    $upd = $pdo->prepare("UPDATE alat SET stok_tersedia = stok_tersedia - ? WHERE id = ?");
-    $upd->execute([$jumlah, $alatId]);
+    if (!$insertPeminjaman->execute()) {
+        throw new Exception('Gagal menambahkan peminjaman');
+    }
 
-    $pdo->commit();
-    set_flash('success', 'Peminjaman ' . $kodePinjam . ' berhasil dicatat.');
-} catch (Throwable $e) {
-    $pdo->rollBack();
-    set_flash('danger', 'Terjadi kesalahan saat menyimpan peminjaman.');
+    $peminjamanIdBaru = $conn->insert_id;
+    $insertPeminjaman->close();
+
+    foreach ($validItems as $item) {
+        $detailStmt = $conn->prepare('INSERT INTO detail_peminjaman (peminjaman_id, alat_id, jumlah) VALUES (?, ?, ?)');
+        $detailStmt->bind_param('iii', $peminjamanIdBaru, $item['alat_id'], $item['jumlah']);
+        if (!$detailStmt->execute()) {
+            throw new Exception('Gagal menyimpan detail peminjaman');
+        }
+        $detailStmt->close();
+
+        $updateStok = $conn->prepare('UPDATE alat SET jumlah_stok = jumlah_stok - ? WHERE id = ? AND jumlah_stok >= ?');
+        $updateStok->bind_param('iii', $item['jumlah'], $item['alat_id'], $item['jumlah']);
+        if (!$updateStok->execute() || $updateStok->affected_rows !== 1) {
+            throw new Exception('Stok alat tidak mencukupi atau gagal diperbarui');
+        }
+        $updateStok->close();
+    }
+
+    $conn->commit();
+    setFlash('success', 'Data berhasil ditambahkan');
+    redirect('/pages/peminjaman/index.php');
+} catch (Exception $e) {
+    $conn->rollback();
+    setFlash('danger', 'Terjadi kesalahan saat menyimpan data');
+    redirect('/pages/peminjaman/tambah.php');
 }
-
-header('Location: /peminjaman');
-exit;

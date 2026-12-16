@@ -1,18 +1,36 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
-require_login();
-$pdo = get_db();
-$id = (int)($_GET['id'] ?? 0);
+$id = (int) ($_GET['id'] ?? 0);
+if ($id > 0) {
+    try {
+        // Periksa apakah alat masih tercatat dalam transaksi peminjaman
+        $check = $conn->prepare('SELECT COUNT(*) AS total FROM detail_peminjaman WHERE alat_id = ?');
+        $check->bind_param('i', $id);
+        $check->execute();
+        $total = (int) ($check->get_result()->fetch_assoc()['total'] ?? 0);
+        $check->close();
 
-try {
-    $stmt = $pdo->prepare("DELETE FROM alat WHERE id = ?");
-    $stmt->execute([$id]);
-    set_flash('success', 'Data alat berhasil dihapus.');
-} catch (PDOException $ex) {
-    set_flash('danger', 'Alat tidak dapat dihapus karena masih memiliki riwayat peminjaman.');
+        if ($total > 0) {
+            setFlash('danger', 'Data alat tidak dapat dihapus karena masih tercatat dalam riwayat transaksi peminjaman.');
+        } else {
+            $stmt = $conn->prepare('DELETE FROM alat WHERE id = ?');
+            $stmt->bind_param('i', $id);
+            if ($stmt->execute()) {
+                setFlash('success', 'Data alat berhasil dihapus.');
+            } else {
+                setFlash('danger', 'Terjadi kesalahan saat menghapus data.');
+            }
+            $stmt->close();
+        }
+    } catch (mysqli_sql_exception $e) {
+        if ($e->getCode() == 1451) {
+            setFlash('danger', 'Data alat tidak dapat dihapus karena masih tercatat dalam riwayat transaksi peminjaman.');
+        } else {
+            setFlash('danger', 'Gagal menghapus data: ' . $e->getMessage());
+        }
+    }
 }
+redirect('/pages/alat/index.php');
 
-header('Location: /alat');
-exit;

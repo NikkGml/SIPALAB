@@ -1,51 +1,43 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-require_once dirname(__DIR__, 2) . '/config/layout.php';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
-$user = require_login();
-$pdo = get_db();
-$rows = $pdo->query("SELECT * FROM peminjam ORDER BY id DESC")->fetchAll();
+$result = $conn->query('SELECT * FROM peminjam ORDER BY id DESC');
 
-render_header('Data Peminjam', 'peminjam', $user);
+include __DIR__ . '/../../includes/header.php';
 ?>
-
-<div class="card">
-    <div class="card-header">
-        <input type="search" class="search-input" data-table="peminjamTable" placeholder="Cari NIS/NIP, nama, atau kelas...">
-        <a href="/peminjam/tambah" class="btn btn-primary">+ Tambah Peminjam</a>
+<div class="content-box">
+    <div class="page-header">
+        <h2>Data Peminjam</h2>
+        <a class="btn btn-primary" href="/pages/peminjam/tambah.php">Tambah Peminjam</a>
     </div>
-    <div class="table-wrap">
-        <table id="peminjamTable">
-            <thead>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>NIS/NIP</th>
+                <th>Nama</th>
+                <th>Kelas/Jabatan</th>
+                <th>No HP</th>
+                <th>Aksi</th>
+            </tr>
+        </thead>
+        <tbody>
+            <?php while ($row = $result->fetch_assoc()): ?>
                 <tr>
-                    <th>NIS / NIP</th>
-                    <th>Nama Lengkap</th>
-                    <th>Kelas / Jabatan</th>
-                    <th>No. HP</th>
-                    <th>Aksi</th>
+                    <td><?php echo e($row['id']); ?></td>
+                    <td><?php echo e($row['nis_nip']); ?></td>
+                    <td><?php echo e($row['nama']); ?></td>
+                    <td><?php echo e($row['kelas_jabatan']); ?></td>
+                    <td><?php echo e($row['no_hp'] ?? '-'); ?></td>
+                    <td>
+                        <a class="btn btn-warning" href="/pages/peminjam/edit.php?id=<?php echo e($row['id']); ?>">Edit</a>
+                        <a class="btn btn-danger" href="/pages/peminjam/hapus.php?id=<?php echo e($row['id']); ?>" data-confirm="Apakah Anda yakin ingin menghapus data peminjam ini?">Hapus</a>
+                    </td>
                 </tr>
-            </thead>
-            <tbody>
-            <?php if (!$rows): ?>
-                <tr><td colspan="5" class="empty">Belum ada data peminjam.</td></tr>
-            <?php else: ?>
-                <?php foreach ($rows as $row): ?>
-                    <tr>
-                        <td><code><?= e($row['nis_nip']) ?></code></td>
-                        <td><strong><?= e($row['nama']) ?></strong></td>
-                        <td><?= e($row['kelas_jabatan']) ?></td>
-                        <td><?= e($row['no_hp']) ?></td>
-                        <td class="actions">
-                            <a href="/peminjam/edit?id=<?= (int)$row['id'] ?>" class="btn btn-outline btn-sm">Edit</a>
-                            <a href="/peminjam/hapus?id=<?= (int)$row['id'] ?>" class="btn btn-danger btn-sm" onclick="return confirm('Hapus peminjam ini?')">Hapus</a>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            <?php endif; ?>
-            </tbody>
-        </table>
-    </div>
+            <?php endwhile; ?>
+        </tbody>
+    </table>
 </div>
-
-<?php render_footer(); ?>
+<?php include __DIR__ . '/../../includes/footer.php'; ?>

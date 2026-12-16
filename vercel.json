@@ -11,6 +11,10 @@
       "dest": "/assets/$1"
     },
     {
+      "src": "/assets/(.*)",
+      "dest": "/assets/$1"
+    },
+    {
       "src": "/(.*)",
       "dest": "/api/index.php"
     }

@@ -1,127 +1,339 @@
 <?php
 /**
- * Konfigurasi Database SIPALAB
- * Menggunakan SQLite agar database ikut di dalam repository dan langsung berjalan di Vercel maupun localhost.
+ * Konfigurasi Database SIPALAB (SQLite Drop-in Compatible dengan MySQLi)
+ * Database SQLite ikut di dalam repository sehingga langsung berjalan di Vercel maupun localhost.
  */
 
-define('BASE_PATH', dirname(__DIR__));
-define('DB_SEED_FILE', BASE_PATH . '/database/sipalab.sqlite');
-
-function get_db_path(): string
-{
-    $isVercel = getenv('VERCEL') || getenv('VERCEL_ENV') || is_dir('/var/task');
-    if ($isVercel) {
-        return '/tmp/sipalab.sqlite';
-    }
-    return DB_SEED_FILE;
+if (!defined('MYSQLI_ASSOC')) {
+    define('MYSQLI_ASSOC', 1);
 }
 
-function get_db(): PDO
-{
-    static $pdo = null;
-    if ($pdo !== null) {
-        return $pdo;
-    }
-
-    $dbPath = get_db_path();
-    $isNew = !file_exists($dbPath) || filesize($dbPath) === 0;
-
-    // Jika di Vercel dan /tmp/sipalab.sqlite belum ada, salin dari repo jika tersedia
-    if ($dbPath !== DB_SEED_FILE && $isNew && file_exists(DB_SEED_FILE) && filesize(DB_SEED_FILE) > 0) {
-        @copy(DB_SEED_FILE, $dbPath);
-        $isNew = !file_exists($dbPath) || filesize($dbPath) === 0;
-    }
-
-    $dir = dirname($dbPath);
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0777, true);
-    }
-
-    $pdo = new PDO('sqlite:' . $dbPath);
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-    $pdo->exec('PRAGMA foreign_keys = ON;');
-
-    // Pastikan tabel & data awal tersedia
-    $check = $pdo->query("SELECT name FROM sqlite_master WHERE type='table' AND name='users'")->fetch();
-    if (!$check) {
-        init_database($pdo);
-    }
-
-    return $pdo;
+if (!class_exists('mysqli_sql_exception')) {
+    class mysqli_sql_exception extends Exception {}
 }
 
-function init_database(PDO $pdo): void
+class SQLiteResultCompat
 {
-    $schemaSql = file_get_contents(BASE_PATH . '/database/sipalab.sql');
-    if ($schemaSql !== false) {
-        $pdo->exec($schemaSql);
+    private array $rows;
+    private int $index = 0;
+    public int $num_rows;
+
+    public function __construct(array $rows)
+    {
+        $this->rows = array_values($rows);
+        $this->num_rows = count($this->rows);
     }
 
-    // Seed users (password: admin123)
-    $hash = password_hash('admin123', PASSWORD_DEFAULT);
-    $stmt = $pdo->prepare("INSERT INTO users (username, password, nama_lengkap, role) VALUES (?, ?, ?, ?)");
-    $stmt->execute(['admin', $hash, 'Petugas Laboratorium', 'admin']);
-    $stmt->execute(['laboran', $hash, 'Budi Santoso, S.Pd', 'laboran']);
+    public function fetch_assoc(): ?array
+    {
+        if ($this->index >= $this->num_rows) {
+            return null;
+        }
+        return $this->rows[$this->index++];
+    }
 
-    // Seed kategori
+    public function fetch_all(int $mode = MYSQLI_ASSOC): array
+    {
+        return $this->rows;
+    }
+}
+
+class SQLiteStmtCompat
+{
+    private PDO $pdo;
+    private SQLiteMysqliCompat $conn;
+    private string $sql;
+    private array $boundVars = [];
+    private ?PDOStatement $stmt = null;
+    public int $affected_rows = 0;
+    public int $insert_id = 0;
+
+    public function __construct(PDO $pdo, SQLiteMysqliCompat $conn, string $sql)
+    {
+        $this->pdo = $pdo;
+        $this->conn = $conn;
+        $this->sql = $sql;
+    }
+
+    public function bind_param(string $types, &...$vars): bool
+    {
+        $this->boundVars = [];
+        foreach ($vars as $i => &$v) {
+            $this->boundVars[$i] = &$v;
+        }
+        return true;
+    }
+
+    public function execute(): bool
+    {
+        try {
+            $this->stmt = $this->pdo->prepare($this->sql);
+            $params = [];
+            foreach ($this->boundVars as $v) {
+                $params[] = $v;
+            }
+            $ok = $this->stmt->execute($params);
+            $this->affected_rows = $this->stmt->rowCount();
+            if (stripos(ltrim($this->sql), 'INSERT') === 0) {
+                $this->insert_id = (int)$this->pdo->lastInsertId();
+                $this->conn->insert_id = $this->insert_id;
+            }
+            return $ok;
+        } catch (PDOException $e) {
+            $msg = $e->getMessage();
+            $code = (str_contains($msg, 'FOREIGN KEY constraint failed')) ? 1451 : (int)$e->getCode();
+            throw new mysqli_sql_exception($msg, $code, $e);
+        }
+    }
+
+    public function get_result(): SQLiteResultCompat
+    {
+        if (!$this->stmt) {
+            return new SQLiteResultCompat([]);
+        }
+        return new SQLiteResultCompat($this->stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public function close(): bool
+    {
+        $this->stmt = null;
+        return true;
+    }
+}
+
+class SQLiteMysqliCompat
+{
+    public PDO $pdo;
+    public ?string $connect_error = null;
+    public int $insert_id = 0;
+    public int $affected_rows = 0;
+
+    public function __construct(string $dbPath)
+    {
+        try {
+            $dir = dirname($dbPath);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0777, true);
+            }
+            $this->pdo = new PDO('sqlite:' . $dbPath);
+            $this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            $this->pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
+            $this->pdo->exec('PRAGMA foreign_keys = ON;');
+        } catch (PDOException $e) {
+            $this->connect_error = $e->getMessage();
+        }
+    }
+
+    public function query(string $sql): SQLiteResultCompat|bool
+    {
+        try {
+            $trimmed = ltrim($sql);
+            if (preg_match('/^(SELECT|PRAGMA|WITH)\b/i', $trimmed)) {
+                $stmt = $this->pdo->query($sql);
+                return new SQLiteResultCompat($stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : []);
+            }
+            $affected = $this->pdo->exec($sql);
+            $this->affected_rows = $affected === false ? 0 : (int)$affected;
+            if (preg_match('/^INSERT\b/i', $trimmed)) {
+                $this->insert_id = (int)$this->pdo->lastInsertId();
+            }
+            return true;
+        } catch (PDOException $e) {
+            $msg = $e->getMessage();
+            $code = (str_contains($msg, 'FOREIGN KEY constraint failed')) ? 1451 : (int)$e->getCode();
+            throw new mysqli_sql_exception($msg, $code, $e);
+        }
+    }
+
+    public function prepare(string $sql): SQLiteStmtCompat|false
+    {
+        return new SQLiteStmtCompat($this->pdo, $this, $sql);
+    }
+
+    public function begin_transaction(): bool
+    {
+        return $this->pdo->beginTransaction();
+    }
+
+    public function commit(): bool
+    {
+        return $this->pdo->commit();
+    }
+
+    public function rollback(): bool
+    {
+        if ($this->pdo->inTransaction()) {
+            return $this->pdo->rollBack();
+        }
+        return true;
+    }
+}
+
+$baseDir = dirname(__DIR__);
+$seedDbPath = $baseDir . '/database/sipalab.sqlite';
+$isVercel = getenv('VERCEL') || getenv('VERCEL_ENV') || is_dir('/var/task');
+$activeDbPath = $isVercel ? '/tmp/sipalab.sqlite' : $seedDbPath;
+
+if ($isVercel && (!file_exists($activeDbPath) || filesize($activeDbPath) === 0)) {
+    if (file_exists($seedDbPath) && filesize($seedDbPath) > 0) {
+        @copy($seedDbPath, $activeDbPath);
+    }
+}
+
+$conn = new SQLiteMysqliCompat($activeDbPath);
+
+if ($conn->connect_error) {
+    die("Koneksi database gagal: " . $conn->connect_error);
+}
+
+function initSipalabSqliteSchema(SQLiteMysqliCompat $conn): void
+{
+    $conn->query("CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username VARCHAR(50) UNIQUE NOT NULL,
+        password VARCHAR(255) NOT NULL,
+        nama_lengkap VARCHAR(100) NOT NULL,
+        role VARCHAR(20) NOT NULL DEFAULT 'petugas',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )");
+
+    $conn->query("CREATE TABLE IF NOT EXISTS kategori_alat (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nama_kategori VARCHAR(50) UNIQUE NOT NULL,
+        deskripsi VARCHAR(255) NULL
+    )");
+
+    $conn->query("CREATE TABLE IF NOT EXISTS alat (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kode_alat VARCHAR(20) UNIQUE NOT NULL,
+        nama_alat VARCHAR(100) NOT NULL,
+        kategori_id INTEGER NOT NULL,
+        kondisi VARCHAR(30) NOT NULL DEFAULT 'baik',
+        jumlah_stok INTEGER NOT NULL DEFAULT 1,
+        gambar_alat VARCHAR(255) NULL,
+        deskripsi TEXT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (kategori_id) REFERENCES kategori_alat(id)
+    )");
+
+    $conn->query("CREATE TABLE IF NOT EXISTS peminjam (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nis_nip VARCHAR(20) UNIQUE NOT NULL,
+        nama VARCHAR(100) NOT NULL,
+        kelas_jabatan VARCHAR(50) NOT NULL,
+        no_hp VARCHAR(15) NULL
+    )");
+
+    $conn->query("CREATE TABLE IF NOT EXISTS peminjaman (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        peminjam_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        tanggal_pinjam DATE NOT NULL,
+        tanggal_kembali_rencana DATE NOT NULL,
+        tanggal_kembali_aktual DATE NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'dipinjam',
+        FOREIGN KEY (peminjam_id) REFERENCES peminjam(id),
+        FOREIGN KEY (user_id) REFERENCES users(id)
+    )");
+
+    $conn->query("CREATE TABLE IF NOT EXISTS detail_peminjaman (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        peminjaman_id INTEGER NOT NULL,
+        alat_id INTEGER NOT NULL,
+        jumlah INTEGER NOT NULL,
+        kondisi_saat_kembali VARCHAR(30) NULL,
+        FOREIGN KEY (peminjaman_id) REFERENCES peminjaman(id),
+        FOREIGN KEY (alat_id) REFERENCES alat(id)
+    )");
+}
+
+function ensureDefaultUsers(SQLiteMysqliCompat $conn): void
+{
+    $countUsers = (int)$conn->query("SELECT COUNT(*) AS c FROM users")->fetch_assoc()['c'];
+    if ($countUsers > 0) {
+        return;
+    }
+
+    $defaultUsers = [
+        ['admin', 'admin123', 'Administrator', 'admin'],
+        ['petugas', 'petugas123', 'Petugas Lab', 'petugas'],
+    ];
+    foreach ($defaultUsers as $u) {
+        $hash = password_hash($u[1], PASSWORD_DEFAULT);
+        $stmt = $conn->prepare('INSERT INTO users (username, password, nama_lengkap, role) VALUES (?, ?, ?, ?)');
+        $stmt->bind_param('ssss', $u[0], $hash, $u[2], $u[3]);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    // Seed kategori_alat (dari database/sipalab.sql)
     $kategori = [
-        ['Alat Optik & Mikroskop', 'Mikroskop, lup, prisma, dan lensa optik'],
-        ['Alat Ukur & Timbangan', 'Neraca analitik, jangka sorong, mikrometer, multimeter'],
-        ['Alat Gelas & Kimia', 'Erlenmeyer, gelas ukur, buret, tabung reaksi'],
-        ['Elektronika & IoT', 'Osiloskop, power supply, Arduino kit, sensor'],
+        [1, 'Multimedia', 'Peralatan presentasi dan multimedia'],
+        [2, 'Perangkat Input', 'Keyboard, mouse, drawing pad, dan perangkat masukan'],
+        [3, 'Jaringan', 'Router, switch, access point, dan perangkat LAN'],
+        [4, 'Kabel', 'Kabel data, HDMI, LAN, dan konektor pendukung'],
+        [5, 'Perangkat Audio', 'Headset, mikrofon, dan speaker laboratorium'],
     ];
-    $stmtKat = $pdo->prepare("INSERT INTO kategori (nama_kategori, deskripsi) VALUES (?, ?)");
     foreach ($kategori as $k) {
-        $stmtKat->execute($k);
+        $s = $conn->prepare('INSERT OR IGNORE INTO kategori_alat (id, nama_kategori, deskripsi) VALUES (?, ?, ?)');
+        $s->bind_param('iss', $k[0], $k[1], $k[2]);
+        $s->execute();
+        $s->close();
     }
 
-    // Seed alat
+    // Seed alat (dari database/sipalab.sql)
     $alat = [
-        ['ALT-001', 'Mikroskop Binokuler Olympus', 1, 10, 8, 'Baik', 'Rak A1 - Lab Biologi'],
-        ['ALT-002', 'Neraca Analitik Digital 0.01g', 2, 5, 4, 'Baik', 'Rak B2 - Lab Kimia'],
-        ['ALT-003', 'Gelas Ukur Pyrex 250ml', 3, 24, 20, 'Baik', 'Lemari Kaca C1'],
-        ['ALT-004', 'Multimeter Digital Fluke', 2, 12, 10, 'Baik', 'Rak D1 - Lab Fisika'],
-        ['ALT-005', 'Osiloskop Digital 2-Channel', 4, 4, 3, 'Baik', 'Meja Praktikum E2'],
-        ['ALT-006', 'Erlenmeyer 500ml', 3, 18, 18, 'Baik', 'Lemari Kaca C2'],
-        ['ALT-007', 'Arduino Uno Starter Kit', 4, 15, 13, 'Baik', 'Rak D3 - Lab Komputer/IoT'],
-        ['ALT-008', 'Jangka Sorong Ketelitian 0.02mm', 2, 20, 20, 'Perlu Kalibrasi', 'Rak B1 - Lab Fisika'],
+        [1, 'ALT001', 'Proyektor Epson', 1, 'baik', 2, 'assets/images/alat/proyektor_epson.jpg', 'Proyektor ruang lab komputer'],
+        [2, 'ALT002', 'Keyboard Logitech', 2, 'baik', 10, 'assets/images/alat/keyboard_logitech.jpg', 'Keyboard kabel USB standar lab'],
+        [3, 'ALT003', 'Mouse Logitech', 2, 'baik', 10, 'assets/images/alat/mouse_logitech.jpg', 'Mouse optik USB lab'],
+        [4, 'ALT004', 'Router TP-Link ROG', 3, 'baik', 3, 'assets/images/alat/router_rog.jpg', 'Router wireless untuk praktikum jaringan'],
+        [5, 'ALT005', 'Kabel HDMI', 4, 'baik', 5, 'assets/images/alat/kabel_hdmi.jpg', 'Kabel HDMI 1.5 meter'],
+        [6, 'ALT006', 'Headset', 5, 'baik', 8, 'assets/images/alat/headset.jpg', 'Headset audio untuk lab multimedia'],
+        [7, 'ALT007', 'Webcam Logitech HD', 1, 'baik', 6, 'assets/images/alat/webcam.jpg', 'Webcam Full HD 1080p dengan mikrofon internal'],
+        [8, 'ALT008', 'Switch Hub 8-Port TP-Link', 3, 'baik', 4, 'assets/images/alat/switch_hub.jpg', 'Switch unmanaged 8 port Gigabit Ethernet'],
     ];
-    $stmtAlat = $pdo->prepare("INSERT INTO alat (kode_alat, nama_alat, kategori_id, stok_total, stok_tersedia, kondisi, lokasi) VALUES (?, ?, ?, ?, ?, ?, ?)");
     foreach ($alat as $a) {
-        $stmtAlat->execute($a);
+        $s = $conn->prepare('INSERT OR IGNORE INTO alat (id, kode_alat, nama_alat, kategori_id, kondisi, jumlah_stok, gambar_alat, deskripsi) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        $s->bind_param('issisiss', $a[0], $a[1], $a[2], $a[3], $a[4], $a[5], $a[6], $a[7]);
+        $s->execute();
+        $s->close();
     }
 
-    // Seed peminjam
+    // Seed peminjam (dari database/sipalab.sql)
     $peminjam = [
-        ['20240101', 'Aulia Putri Rahmadani', 'XII IPA 1', '0812-3456-7890'],
-        ['20240102', 'Dimas Pratama Putra', 'XI IPA 2', '0813-9876-5432'],
-        ['20240103', 'Siti Nurhaliza', 'XII TKJ 1', '0856-1122-3344'],
-        ['19880512', 'Dra. Ratna Dewi', 'Guru Kimia', '0811-2233-4455'],
-        ['20240105', 'Rizky Maulana', 'X IPA 3', '0878-5566-7788'],
+        [1, '12001', 'Afa El Yuma Pratama', 'XI RPL 2', '081234567801'],
+        [2, '12002', 'Ahmad Subhan Zaki', 'XI RPL 2', '081234567802'],
+        [3, '12004', 'Amelia Putri Roshida', 'XI RPL 2', '085712345604'],
+        [4, '12007', 'Arkana Esa Dewa', 'XI RPL 2', '085812345607'],
+        [5, '12009', 'Aura Bunga Savania', 'XI RPL 2', '087812345609'],
+        [6, '12013', 'Fadhil Akbar Hermansyah', 'XI RPL 2', '082112345613'],
+        [7, '12019', 'Indi Agri Faresa', 'XI RPL 2', '089612345619'],
+        [8, '12022', 'Kesya Dwi Oktaviola', 'XI RPL 2', '085212345622'],
+        [9, '12026', 'Muhammad Mubarok', 'XI RPL 2', '081312345626'],
+        [10, '12031', 'Raihan Adian Tamaami', 'XI RPL 2', '087712345631'],
     ];
-    $stmtPem = $pdo->prepare("INSERT INTO peminjam (nis_nip, nama, kelas_jabatan, no_hp) VALUES (?, ?, ?, ?)");
-    foreach ($peminjam as $p) {
-        $stmtPem->execute($p);
+    foreach ($peminjam as $pm) {
+        $s = $conn->prepare('INSERT OR IGNORE INTO peminjam (id, nis_nip, nama, kelas_jabatan, no_hp) VALUES (?, ?, ?, ?, ?)');
+        $s->bind_param('issss', $pm[0], $pm[1], $pm[2], $pm[3], $pm[4]);
+        $s->execute();
+        $s->close();
     }
 
-    // Seed peminjaman
+    // Seed contoh transaksi peminjaman
     $today = date('Y-m-d');
+    $nextWeek = date('Y-m-d', strtotime('+7 days'));
     $yesterday = date('Y-m-d', strtotime('-2 days'));
-    $nextWeek = date('Y-m-d', strtotime('+5 days'));
-    $lastWeek = date('Y-m-d', strtotime('-7 days'));
-    $fiveDaysAgo = date('Y-m-d', strtotime('-5 days'));
 
-    $peminjaman = [
-        ['PJM-2026-001', 1, 1, 2, $yesterday, $nextWeek, null, 'Dipinjam', 'Praktikum pengamatan sel tumbuhan'],
-        ['PJM-2026-002', 2, 2, 1, $yesterday, $nextWeek, null, 'Dipinjam', 'Penimbangan sampel larutan'],
-        ['PJM-2026-003', 3, 4, 2, $today, $nextWeek, null, 'Dipinjam', 'Uji rangkaian listrik dasar'],
-        ['PJM-2026-004', 4, 3, 4, $lastWeek, $fiveDaysAgo, $fiveDaysAgo, 'Dikembalikan', 'Praktikum titrasi asam basa'],
-        ['PJM-2026-005', 5, 5, 1, $yesterday, $nextWeek, null, 'Dipinjam', 'Pengukuran gelombang sinyal'],
-        ['PJM-2026-006', 3, 7, 2, $today, $nextWeek, null, 'Dipinjam', 'Proyek sensor suhu ruang'],
-    ];
-    $stmtPin = $pdo->prepare("INSERT INTO peminjaman (kode_pinjam, peminjam_id, alat_id, jumlah, tanggal_pinjam, tanggal_kembali_rencana, tanggal_kembali_aktual, status, catatan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
-    foreach ($peminjaman as $pj) {
-        $stmtPin->execute($pj);
-    }
+    $conn->query("INSERT OR IGNORE INTO peminjaman (id, peminjam_id, user_id, tanggal_pinjam, tanggal_kembali_rencana, tanggal_kembali_aktual, status) VALUES
+        (1, 7, 2, '$yesterday', '$nextWeek', NULL, 'dipinjam'),
+        (2, 1, 2, '$yesterday', '$today', '$today', 'dikembalikan'),
+        (3, 6, 1, '$today', '$nextWeek', NULL, 'dipinjam')");
+
+    $conn->query("INSERT OR IGNORE INTO detail_peminjaman (id, peminjaman_id, alat_id, jumlah, kondisi_saat_kembali) VALUES
+        (1, 1, 4, 1, NULL),
+        (2, 2, 6, 2, 'baik'),
+        (3, 3, 1, 1, NULL)");
 }
+
+initSipalabSqliteSchema($conn);
+ensureDefaultUsers($conn);

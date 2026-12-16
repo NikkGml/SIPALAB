@@ -1,107 +1,121 @@
 <?php
-require_once dirname(__DIR__, 2) . '/config/database.php';
-require_once dirname(__DIR__, 2) . '/config/auth.php';
-require_once dirname(__DIR__, 2) . '/config/layout.php';
+require_once __DIR__ . '/../../includes/functions.php';
+requireLogin();
 
-$user = require_login();
-$pdo = get_db();
-$id = (int)($_GET['id'] ?? 0);
-
-$stmt = $pdo->prepare("SELECT * FROM alat WHERE id = ?");
-$stmt->execute([$id]);
-$alat = $stmt->fetch();
+$id = (int) ($_GET['id'] ?? 0);
+$kategoriResult = $conn->query('SELECT * FROM kategori_alat ORDER BY nama_kategori ASC');
+$stmt = $conn->prepare('SELECT * FROM alat WHERE id = ?');
+$stmt->bind_param('i', $id);
+$stmt->execute();
+$alat = $stmt->get_result()->fetch_assoc();
+$stmt->close();
 
 if (!$alat) {
-    set_flash('danger', 'Data alat tidak ditemukan.');
-    header('Location: /alat');
-    exit;
+    setFlash('danger', 'Alat tidak ditemukan.');
+    redirect('/pages/alat/index.php');
 }
-
-$kategoriList = $pdo->query("SELECT * FROM kategori ORDER BY nama_kategori")->fetchAll();
-$error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $kode = trim($_POST['kode_alat'] ?? '');
-    $nama = trim($_POST['nama_alat'] ?? '');
-    $kategoriId = (int)($_POST['kategori_id'] ?? 0);
-    $stokTotal = max(0, (int)($_POST['stok_total'] ?? 0));
-    $stokTersedia = max(0, min($stokTotal, (int)($_POST['stok_tersedia'] ?? 0)));
-    $kondisi = trim($_POST['kondisi'] ?? 'Baik');
-    $lokasi = trim($_POST['lokasi'] ?? '');
+    $kodeAlat = trim($_POST['kode_alat'] ?? '');
+    $namaAlat = trim($_POST['nama_alat'] ?? '');
+    $kategoriId = (int) ($_POST['kategori_id'] ?? 0);
+    $kondisi = $_POST['kondisi'] ?? 'baik';
+    $jumlahStok = (int) ($_POST['jumlah_stok'] ?? 0);
+    $deskripsi = trim($_POST['deskripsi'] ?? '');
 
-    if ($kode === '' || $nama === '' || $kategoriId <= 0) {
-        $error = 'Kode alat, nama alat, dan kategori wajib diisi.';
-    } else {
-        try {
-            $upd = $pdo->prepare("UPDATE alat SET kode_alat=?, nama_alat=?, kategori_id=?, stok_total=?, stok_tersedia=?, kondisi=?, lokasi=? WHERE id=?");
-            $upd->execute([$kode, $nama, $kategoriId, $stokTotal, $stokTersedia, $kondisi, $lokasi, $id]);
-            set_flash('success', 'Data alat berhasil diperbarui.');
-            header('Location: /alat');
-            exit;
-        } catch (PDOException $ex) {
-            $error = 'Gagal memperbarui data alat (kode mungkin duplikat).';
-        }
+    if ($kodeAlat === '' || $namaAlat === '' || $kategoriId <= 0) {
+        setFlash('danger', 'Kode alat, nama alat, dan kategori wajib diisi.');
+        redirect('/pages/alat/edit.php?id=' . $id);
     }
+
+    if ($jumlahStok < 0) {
+        setFlash('danger', 'Stok tidak boleh kurang dari 0.');
+        redirect('/pages/alat/edit.php?id=' . $id);
+    }
+
+    $gambarNama = $alat['gambar_alat'];
+    if (!empty($_FILES['gambar_alat']['name'])) {
+        $file = $_FILES['gambar_alat'];
+        $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png'], true)) {
+            setFlash('danger', 'Gambar hanya diperbolehkan format jpg, jpeg, atau png.');
+            redirect('/pages/alat/edit.php?id=' . $id);
+        }
+
+        $folder = __DIR__ . '/../../assets/images/alat';
+        if (!is_dir($folder)) {
+            mkdir($folder, 0777, true);
+        }
+
+        $gambarNama = 'assets/images/alat/' . time() . '_' . preg_replace('/[^a-zA-Z0-9_.-]/', '_', $file['name']);
+        $target = __DIR__ . '/../../' . $gambarNama;
+        move_uploaded_file($file['tmp_name'], $target);
+    }
+
+    $update = $conn->prepare('UPDATE alat SET kode_alat = ?, nama_alat = ?, kategori_id = ?, kondisi = ?, jumlah_stok = ?, gambar_alat = ?, deskripsi = ? WHERE id = ?');
+    $update->bind_param('ssisissi', $kodeAlat, $namaAlat, $kategoriId, $kondisi, $jumlahStok, $gambarNama, $deskripsi, $id);
+
+    if ($update->execute()) {
+        setFlash('success', 'Data berhasil diperbarui');
+    } else {
+        setFlash('danger', 'Terjadi kesalahan saat memperbarui data');
+    }
+
+    $update->close();
+    redirect('/pages/alat/index.php');
 }
 
-render_header('Edit Alat', 'alat', $user);
+include __DIR__ . '/../../includes/header.php';
 ?>
-
-<div class="card form-card">
-    <div class="card-header">
+<div class="content-box">
+    <div class="page-header">
         <h2>Edit Alat</h2>
-        <a href="/alat" class="btn btn-outline btn-sm">Kembali</a>
     </div>
-    <?php if ($error): ?>
-        <div class="alert alert-danger"><?= e($error) ?></div>
-    <?php endif; ?>
-    <form method="POST" class="form-stack">
-        <div class="form-row">
+
+    <form method="POST" enctype="multipart/form-data" action="/pages/alat/edit.php?id=<?php echo e($id); ?>" class="form-box">
+        <div class="form-grid">
             <div class="form-group">
                 <label>Kode Alat</label>
-                <input type="text" name="kode_alat" value="<?= e($alat['kode_alat']) ?>" required>
+                <input type="text" name="kode_alat" value="<?php echo e($alat['kode_alat']); ?>" required>
+            </div>
+            <div class="form-group">
+                <label>Nama Alat</label>
+                <input type="text" name="nama_alat" value="<?php echo e($alat['nama_alat']); ?>" required>
             </div>
             <div class="form-group">
                 <label>Kategori</label>
                 <select name="kategori_id" required>
-                    <?php foreach ($kategoriList as $k): ?>
-                        <option value="<?= (int)$k['id'] ?>" <?= (int)$alat['kategori_id'] === (int)$k['id'] ? 'selected' : '' ?>>
-                            <?= e($k['nama_kategori']) ?>
-                        </option>
-                    <?php endforeach; ?>
+                    <option value="">-- Pilih Kategori --</option>
+                    <?php while ($kategori = $kategoriResult->fetch_assoc()): ?>
+                        <option value="<?php echo e($kategori['id']); ?>" <?php echo ($kategori['id'] == $alat['kategori_id']) ? 'selected' : ''; ?>><?php echo e($kategori['nama_kategori']); ?></option>
+                    <?php endwhile; ?>
                 </select>
             </div>
-        </div>
-        <div class="form-group">
-            <label>Nama Alat</label>
-            <input type="text" name="nama_alat" value="<?= e($alat['nama_alat']) ?>" required>
-        </div>
-        <div class="form-row">
-            <div class="form-group">
-                <label>Stok Total</label>
-                <input type="number" name="stok_total" min="0" value="<?= (int)$alat['stok_total'] ?>" required>
-            </div>
-            <div class="form-group">
-                <label>Stok Tersedia</label>
-                <input type="number" name="stok_tersedia" min="0" value="<?= (int)$alat['stok_tersedia'] ?>" required>
-            </div>
-        </div>
-        <div class="form-row">
             <div class="form-group">
                 <label>Kondisi</label>
                 <select name="kondisi">
-                    <?php foreach (['Baik', 'Perlu Kalibrasi', 'Rusak Ringan'] as $opt): ?>
-                        <option value="<?= e($opt) ?>" <?= $alat['kondisi'] === $opt ? 'selected' : '' ?>><?= e($opt) ?></option>
+                    <?php foreach (['baik', 'rusak ringan', 'rusak berat'] as $k): ?>
+                        <option value="<?php echo e($k); ?>" <?php echo ($k == $alat['kondisi']) ? 'selected' : ''; ?>><?php echo e($k); ?></option>
                     <?php endforeach; ?>
                 </select>
             </div>
             <div class="form-group">
-                <label>Lokasi</label>
-                <input type="text" name="lokasi" value="<?= e($alat['lokasi']) ?>">
+                <label>Jumlah Stok</label>
+                <input type="number" name="jumlah_stok" min="0" value="<?php echo e($alat['jumlah_stok']); ?>" required>
+            </div>
+            <div class="form-group">
+                <label>Gambar Alat</label>
+                <input type="file" name="gambar_alat" accept=".jpg,.jpeg,.png">
             </div>
         </div>
-        <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+
+        <div class="form-group">
+            <label>Deskripsi</label>
+            <textarea name="deskripsi" rows="4"><?php echo e($alat['deskripsi'] ?? ''); ?></textarea>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Update</button>
+        <a class="btn btn-secondary" href="/pages/alat/index.php">Kembali</a>
     </form>
 </div>
-
-<?php render_footer(); ?>
+<?php include __DIR__ . '/../../includes/footer.php'; ?>
