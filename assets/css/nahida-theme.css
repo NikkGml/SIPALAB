@@ -69,7 +69,7 @@ body.nahida-body {
     width: 100%;
     max-width: 1360px;
     margin: 0 auto;
-    padding: 24px 40px 40px;
+    padding: 16px 36px 20px;
     min-height: 100vh;
     display: flex;
     flex-direction: column;
@@ -81,7 +81,7 @@ body.nahida-body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 0 20px;
+    padding: 6px 0 10px;
     position: relative;
 }
 
@@ -215,17 +215,17 @@ body.nahida-body {
 .hero-content {
     display: grid;
     grid-template-columns: 1.05fr 1fr;
-    gap: 40px;
+    gap: clamp(20px, 3vw, 40px);
     align-items: center;
     margin: auto 0;
-    padding: 10px 0 20px;
+    padding: 4px 0 8px;
 }
 
 /* Left Hero Column */
 .hero-left {
     display: flex;
     flex-direction: column;
-    gap: 22px;
+    gap: 16px;
     max-width: 560px;
 }
 
@@ -236,7 +236,7 @@ body.nahida-body {
 }
 
 .hero-main-title {
-    font-size: clamp(48px, 6vw, 76px);
+    font-size: clamp(40px, 5vw, 68px);
     font-weight: 800;
     line-height: 1.04;
     letter-spacing: -1.5px;
@@ -552,14 +552,14 @@ body.nahida-body {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 30px 20px 20px;
+    padding: 12px 16px 8px;
 }
 
 .showcase-container {
     position: relative;
     width: 100%;
-    max-width: 480px;
-    height: 560px;
+    max-width: clamp(340px, 34vw, 460px);
+    height: clamp(400px, 68vh, 520px);
     display: flex;
     align-items: flex-end;
     justify-content: center;
@@ -609,8 +609,8 @@ body.nahida-body {
     bottom: 0;
     left: 50%;
     transform: translateX(-48%);
-    width: 520px;
-    height: 610px;
+    width: clamp(360px, 36vw, 490px);
+    height: clamp(430px, 74vh, 560px);
     z-index: 2;
     pointer-events: none;
 }
@@ -937,9 +937,9 @@ body.nahida-body {
 
 /* Separated Dendro Glowing VFX Elements */
 .dendro-vfx {
-    position: fixed;
+    position: absolute;
     pointer-events: none;
-    z-index: 1;
+    z-index: 0;
     opacity: 0.85;
     filter: drop-shadow(0 0 10px rgba(115, 215, 125, 0.45));
 }
